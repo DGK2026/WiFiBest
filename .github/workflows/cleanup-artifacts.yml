@@ -1,0 +1,31 @@
+name: Clean old Actions artifacts
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '17 3 * * *'
+  push:
+    paths:
+      - '.github/workflows/cleanup-artifacts.yml'
+
+permissions:
+  actions: write
+
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Keep only the two newest artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          artifacts="$(gh api --paginate "repos/$REPO/actions/artifacts?per_page=100" --jq '.artifacts[] | [.id, .created_at] | @tsv' | sort -k2,2r)"
+          count="$(printf '%s\n' "$artifacts" | sed '/^$/d' | wc -l)"
+          echo "Found $count artifacts"
+          printf '%s\n' "$artifacts" | sed '/^$/d' | tail -n +3 | while IFS="$(printf '\t')" read -r artifact_id created_at; do
+            [ -n "$artifact_id" ] || continue
+            echo "Deleting artifact $artifact_id ($created_at)"
+            gh api --method DELETE "repos/$REPO/actions/artifacts/$artifact_id"
+          done
